@@ -227,3 +227,23 @@ func TestNoPort(t *testing.T) {
 		t.Fatal("empty port-list")
 	}
 }
+
+func TestDefaults(t *testing.T) {
+	cs := connect(t)
+	master, slave, err := pty.Open()
+	if err != nil {
+		t.Skip("no pty:", err)
+	}
+	saved := defaults
+	t.Cleanup(func() {
+		defaults = saved
+		closeAll()
+		master.Close()
+		slave.Close()
+	})
+	defaults.device, defaults.baud, defaults.frame, defaults.enter = slave.Name(), "19200", "7E1", "crlf"
+	text := mustCall(t, cs, "port-open", nil)
+	if !strings.Contains(text, "19200 7E1") || !strings.Contains(text, "enter crlf") {
+		t.Fatalf("port-open with defaults: %s", text)
+	}
+}

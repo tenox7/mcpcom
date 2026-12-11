@@ -43,21 +43,28 @@ A device that goes away, such as an unplugged USB adapter, opens again when it c
 
 ## Settings
 
-| Environment | Default for |
-|---|---|
-| `MCPCOM_DEVICE` | `device` of `port-open`; mcpcom opens it at start |
-| `MCPCOM_BAUD` | `baud`, else 9600 |
-| `MCPCOM_FRAME` | `frame`, else `8N1` |
-| `MCPCOM_FLOW` | `flow`, else `none` |
-| `MCPCOM_ENTER` | what a newline sends: `cr` (default), `lf`, `crlf` |
-
-Flag `-buffer KiB` sets the buffer of each port (default 1024).
+| Flag | Environment | Default for |
+|---|---|---|
+| `-device` | `MCPCOM_DEVICE` | `device` of `port-open`; mcpcom opens it at start |
+| `-baud` | `MCPCOM_BAUD` | `baud`, else 9600 |
+| `-frame` | `MCPCOM_FRAME` | `frame`, else `8N1` |
+| `-flow` | `MCPCOM_FLOW` | `flow`, else `none` |
+| `-enter` | `MCPCOM_ENTER` | what a newline sends: `cr` (default), `lf`, `crlf` |
+| `-buffer` | | buffer of each port in KiB, else 1024 |
 
 ## Permissions
 
-- Linux: add the user to the group of the device, usually `dialout`: `sudo usermod -aG dialout $USER`.
-- macOS: `/dev/cu.*` usually needs no root.
-- Else run mcpcom with sudo: `claude mcp add mcpcom -- sudo -n /path/to/mcpcom`. Files it makes then belong to the sudo user.
+- macOS: `/dev/cu.*` needs no root.
+- Linux: add the user to the group of the device, usually `dialout`, then log in again: `sudo usermod -aG dialout $USER`.
+- Linux, without a change to the user: give only the binary that group: `sudo chgrp dialout /usr/local/bin/mcpcom && sudo chmod g+s /usr/local/bin/mcpcom`.
+
+Use root only when nothing else works. As root, the agent can read and write any file through mcpcom.
+
+1. Put the binary where only root can write: `sudo cp mcpcom /usr/local/bin/`.
+2. Let it run without a password: `sudo visudo -f /etc/sudoers.d/mcpcom`, add `USER ALL=(root) NOPASSWD: /usr/local/bin/mcpcom`.
+3. Add it: `claude mcp add mcpcom -- sudo -n /usr/local/bin/mcpcom -device /dev/ttyUSB0`. sudo drops the environment: use flags.
+
+Files that mcpcom makes under sudo belong to the sudo user.
 
 ## Build
 

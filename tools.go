@@ -27,11 +27,11 @@ type PortArgs struct {
 }
 
 type OpenArgs struct {
-	Device      string `json:"device,omitempty" jsonschema:"Serial device, e.g. /dev/cu.usbserial-A10K (macOS) or /dev/ttyUSB0 (Linux); port-list shows them (optional if MCPCOM_DEVICE is set)"`
+	Device      string `json:"device,omitempty" jsonschema:"Serial device, e.g. /dev/cu.usbserial-A10K (macOS) or /dev/ttyUSB0 (Linux); port-list shows them (optional if -device or MCPCOM_DEVICE is set)"`
 	Name        string `json:"name,omitempty" jsonschema:"Short name for the port in the other tools (optional, defaults to the device's file name)"`
-	Baud        int    `json:"baud,omitempty" jsonschema:"Bits per second, any rate the adapter can do, e.g. 9600 or 115200 (optional, defaults to MCPCOM_BAUD or 9600)"`
-	Frame       string `json:"frame,omitempty" jsonschema:"Data bits, parity (N E O M S) and stop bits, e.g. 8N1 or 7E1 (optional, defaults to MCPCOM_FRAME or 8N1)"`
-	Flow        string `json:"flow,omitempty" jsonschema:"Flow control: none, rtscts (hardware) or xonxoff (software) (optional, defaults to MCPCOM_FLOW or none)"`
+	Baud        int    `json:"baud,omitempty" jsonschema:"Bits per second, any rate the adapter can do, e.g. 9600 or 115200 (optional, defaults to -baud or MCPCOM_BAUD, else 9600)"`
+	Frame       string `json:"frame,omitempty" jsonschema:"Data bits, parity (N E O M S) and stop bits, e.g. 8N1 or 7E1 (optional, defaults to -frame or MCPCOM_FRAME, else 8N1)"`
+	Flow        string `json:"flow,omitempty" jsonschema:"Flow control: none, rtscts (hardware) or xonxoff (software) (optional, defaults to -flow or MCPCOM_FLOW, else none)"`
 	DTR         string `json:"dtr,omitempty" jsonschema:"on (default) or off: the DTR line after opening. off after opening still gives many dev boards (Arduino) a short reset"`
 	RTS         string `json:"rts,omitempty" jsonschema:"on (default) or off: the RTS line after opening"`
 	Enter       string `json:"enter,omitempty" jsonschema:"What a newline sends: cr (default, the Enter key of a terminal), lf or crlf"`
@@ -191,25 +191,25 @@ func applySettings(set *tty.Settings, baud int, frame, flow string) error {
 	return nil
 }
 
-func envSettings() (tty.Settings, error) {
+func defaultSettings() (tty.Settings, error) {
 	set := tty.Default()
 	var baud int
-	if b := os.Getenv("MCPCOM_BAUD"); b != "" {
-		if _, err := fmt.Sscan(b, &baud); err != nil {
-			return set, fmt.Errorf("MCPCOM_BAUD %q is not a number", b)
+	if defaults.baud != "" {
+		if _, err := fmt.Sscan(defaults.baud, &baud); err != nil {
+			return set, fmt.Errorf("default baud %q (-baud or MCPCOM_BAUD) is not a number", defaults.baud)
 		}
 	}
-	return set, applySettings(&set, baud, os.Getenv("MCPCOM_FRAME"), os.Getenv("MCPCOM_FLOW"))
+	return set, applySettings(&set, baud, defaults.frame, defaults.flow)
 }
 
 func openTool(ctx context.Context, req *mcp.CallToolRequest, args OpenArgs) (*mcp.CallToolResult, any, error) {
 	if args.Device == "" {
-		args.Device = os.Getenv("MCPCOM_DEVICE")
+		args.Device = defaults.device
 	}
 	if args.Device == "" {
 		return fail(errors.New("device is required: port-list shows them"))
 	}
-	set, err := envSettings()
+	set, err := defaultSettings()
 	if err != nil {
 		return fail(err)
 	}
@@ -218,7 +218,7 @@ func openTool(ctx context.Context, req *mcp.CallToolRequest, args OpenArgs) (*mc
 	}
 	opt := Options{Enter: "cr", Exclusive: !args.Shared, Reconnect: !args.NoReconnect,
 		CharDelay: ms(args.CharDelayMS), LineDelay: ms(args.LineDelayMS)}
-	if e := cmpOr(args.Enter, os.Getenv("MCPCOM_ENTER")); e != "" {
+	if e := cmpOr(args.Enter, defaults.enter); e != "" {
 		opt.Enter = strings.ToLower(e)
 	}
 	if err := checkEnter(opt.Enter); err != nil {

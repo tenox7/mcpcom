@@ -9,4 +9,5 @@ test:
 	go test -race ./...
 
 install:
+	rm -f $(BIN)
 	go build -o $(BIN) .

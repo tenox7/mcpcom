@@ -26,6 +26,20 @@ const instructions = `mcpcom drives serial ports (RS-232, USB serial adapters) l
 
 var bufferKB = flag.Int("buffer", 1024, "receive buffer of each port, in KiB")
 
+// defaults come from flags, else from the environment: sudo drops the
+// environment, flags pass through it.
+var defaults struct {
+	device, baud, frame, flow, enter string
+}
+
+func init() {
+	flag.StringVar(&defaults.device, "device", os.Getenv("MCPCOM_DEVICE"), "device to open at start, and default of port-open (or MCPCOM_DEVICE)")
+	flag.StringVar(&defaults.baud, "baud", os.Getenv("MCPCOM_BAUD"), "default baud, else 9600 (or MCPCOM_BAUD)")
+	flag.StringVar(&defaults.frame, "frame", os.Getenv("MCPCOM_FRAME"), "default frame, e.g. 8N1 or 7E1 (or MCPCOM_FRAME)")
+	flag.StringVar(&defaults.flow, "flow", os.Getenv("MCPCOM_FLOW"), "default flow control: none, rtscts or xonxoff (or MCPCOM_FLOW)")
+	flag.StringVar(&defaults.enter, "enter", os.Getenv("MCPCOM_ENTER"), "what a newline sends: cr, lf or crlf (or MCPCOM_ENTER)")
+}
+
 func serverVersion() string {
 	info, ok := debug.ReadBuildInfo()
 	if !ok || info.Main.Version == "" {
@@ -40,15 +54,15 @@ func newServer() *mcp.Server {
 	return s
 }
 
-// openAtStart opens MCPCOM_DEVICE before the first call, so the buffer
-// holds everything from the start.
+// openAtStart opens the default device before the first call, so the
+// buffer holds everything from the start.
 func openAtStart() {
-	if os.Getenv("MCPCOM_DEVICE") == "" {
+	if defaults.device == "" {
 		return
 	}
 	res, _, _ := openTool(context.Background(), nil, OpenArgs{})
 	if res.IsError {
-		log.Printf("MCPCOM_DEVICE: %s", res.Content[0].(*mcp.TextContent).Text)
+		log.Printf("open %s: %s", defaults.device, res.Content[0].(*mcp.TextContent).Text)
 	}
 }
 
