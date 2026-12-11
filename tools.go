@@ -76,7 +76,8 @@ type WriteArgs struct {
 
 type ExpectArgs struct {
 	Port     string   `json:"port,omitempty" jsonschema:"Name or device of an open port (optional while only one is open)"`
-	Send     string   `json:"send,omitempty" jsonschema:"Text to send first, as in write; then wait for the answer to it only (optional)"`
+	Send     string   `json:"send,omitempty" jsonschema:"Text to send first, as in write; then wait for the answer to it only. Patterns count after the echo of the sent line, so a prompt in a message that comes first does not match; with no echo in 2 s they count from the send (optional)"`
+	NoEcho   bool     `json:"no_echo,omitempty" jsonschema:"With send: the device does not echo, do not wait for it (optional)"`
 	Pattern  string   `json:"pattern,omitempty" jsonschema:"Text to wait for, e.g. a prompt such as login: or # (escapes \\r \\n \\e \\xNN work). Give the prompt alone: old systems put CR, LF and NUL padding before it in odd orders"`
 	Patterns []string `json:"patterns,omitempty" jsonschema:"Several texts to wait for: the first to come wins, and the result says which"`
 	Regex    bool     `json:"regex,omitempty" jsonschema:"The patterns are regular expressions (Go syntax) over the raw bytes, where lines end in \\r\\n (optional)"`
@@ -514,16 +515,63 @@ type expectResult struct {
 	reason    string
 }
 
-func (p *Port) expect(ctx context.Context, from uint64, m *matcher, quiet, timeout time.Duration) expectResult {
+// echoWait holds the echo of the line expect sent. Patterns count only
+// after it, so a prompt in a message that comes first does not match.
+// When no echo comes by until, they count from the send on.
+type echoWait struct {
+	marker []byte
+	until  time.Time
+}
+
+const (
+	echoGrace     = 2 * time.Second
+	echoMinMarker = 3
+	echoMaxMarker = 20
+)
+
+// newEchoWait takes the last line sent, without control bytes, as the echo
+// to look for; its last 20 bytes, as a long line may wrap.
+func newEchoWait(sent, enter []byte, baud int) *echoWait {
+	line := bytes.TrimSuffix(sent, enter)
+	if i := bytes.LastIndex(line, enter); i >= 0 {
+		line = line[i+len(enter):]
+	}
+	if len(line) < echoMinMarker || bytes.ContainsFunc(line, func(r rune) bool { return r < 0x20 || r == 0x7f }) {
+		return nil
+	}
+	line = line[max(0, len(line)-echoMaxMarker):]
+	wire := time.Duration(len(sent)*10) * time.Second / time.Duration(max(baud, 1))
+	return &echoWait{marker: line, until: time.Now().Add(echoGrace + 2*wire)}
+}
+
+func (p *Port) findEcho(marker []byte, from, end uint64) (uint64, bool) {
+	data, at := p.buf.Read(from, end)
+	i := bytes.Index(data, marker)
+	if i < 0 {
+		return 0, false
+	}
+	return at + uint64(i+len(marker)), true
+}
+
+func (p *Port) expect(ctx context.Context, from uint64, m *matcher, quiet, timeout time.Duration, echo *echoWait) expectResult {
 	began := time.Now()
 	deadline := began.Add(timeout)
-	scanned := from
+	matchFrom, scanned := from, from
 	for {
 		st := p.buf.State()
 		from = max(from, st.Start)
-		if m != nil && st.End > scanned {
-			lo := from
-			if scanned > from+m.overlap {
+		matchFrom, scanned = max(matchFrom, from), max(scanned, from)
+		now := time.Now()
+		if echo != nil {
+			if at, ok := p.findEcho(echo.marker, from, st.End); ok {
+				matchFrom, scanned, echo = at, at, nil
+			} else if !now.Before(echo.until) {
+				echo = nil
+			}
+		}
+		if m != nil && echo == nil && st.End > scanned {
+			lo := matchFrom
+			if scanned > matchFrom+m.overlap {
 				lo = scanned - m.overlap
 			}
 			data, at := p.buf.Read(lo, st.End)
@@ -532,9 +580,11 @@ func (p *Port) expect(ctx context.Context, from uint64, m *matcher, quiet, timeo
 			}
 			scanned = st.End
 		}
-		now := time.Now()
 		next := deadline
-		if quiet > 0 {
+		if echo != nil {
+			next = minTime(next, echo.until)
+		}
+		if quiet > 0 && echo == nil {
 			calm := st.Last
 			if calm.Before(began) {
 				calm = began
@@ -589,6 +639,7 @@ func expectTool(ctx context.Context, req *mcp.CallToolRequest, args ExpectArgs) 
 		from = uint64(max(*args.Cursor, 0))
 	}
 	note := ""
+	var echo *echoWait
 	if args.Send != "" {
 		data, err := p.encode(args.Send, "", false)
 		if err != nil {
@@ -601,9 +652,12 @@ func expectTool(ctx context.Context, req *mcp.CallToolRequest, args ExpectArgs) 
 			return fail(err)
 		}
 		note = skippedNote(from, skipped)
+		if !args.NoEcho {
+			echo = newEchoWait(data, p.enter(), p.baud())
+		}
 	}
 	began := time.Now()
-	r := p.expect(ctx, from, m, quiet, timeout)
+	r := p.expect(ctx, from, m, quiet, timeout, echo)
 	took := time.Since(began).Round(time.Millisecond)
 
 	var b strings.Builder

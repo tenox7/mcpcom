@@ -453,6 +453,12 @@ func (p *Port) enter() []byte {
 	return enterBytes[p.opt.Enter]
 }
 
+func (p *Port) baud() int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.set.Baud
+}
+
 func (p *Port) delays() (time.Duration, time.Duration) {
 	p.mu.Lock()
 	defer p.mu.Unlock()

@@ -13,10 +13,10 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-const instructions = `mcpcom drives serial ports (RS-232, USB serial adapters) like picocom or screen.
+const instructions = `mcpcom drives serial ports (RS-232, USB serial adapters) like minicom, picocom or screen.
 - port-list shows the devices; port-open opens one. Every other tool takes port, its name; leave it out while one port is open.
 - mcpcom reads all the time into a buffer, so nothing is lost while you think. Positions in it are cursors (byte counts). read returns what is new since the last read or expect and moves the cursor; cursor and last read older data again.
-- Don't sleep: expect waits for a text (a prompt) or for quiet. Give the prompt alone, e.g. "$ ": old systems put CR, LF and NUL padding before it in odd orders. expect with send types a command and waits for its answer in one call. write moves the read cursor to the end, so the next expect sees the answer, not an old prompt.
+- Don't sleep: expect waits for a text (a prompt) or for quiet. Give the prompt alone, e.g. "$ ": old systems put CR, LF and NUL padding before it in odd orders. expect with send types a command and waits for its answer in one call; its patterns count after the echo of the command. write moves the read cursor to the end, so the next expect sees the answer, not an old prompt.
 - In write, expect send and watch send a newline is the Enter key (CR unless port-open enter says otherwise). Escapes \r \n \t \e \xNN work; \x03 is Ctrl-C.
 - read shows text with LF line ends and without terminal escape codes; format raw shows every byte, hex and base64 too.
 - watch-add acts on its own, faster than you can: when a text comes or an input line changes it sends text, a break or sets DTR/RTS. E.g. stop autoboot, answer --More--. Hits show in read, expect, port-status and watch-list.

@@ -247,3 +247,39 @@ func TestDefaults(t *testing.T) {
 		t.Fatalf("port-open with defaults: %s", text)
 	}
 }
+
+func TestExpectAfterEcho(t *testing.T) {
+	cs := connect(t)
+	master := openPty(t, cs)
+
+	go func() {
+		readMaster(t, master, "SHOW TIME\r")
+		master.Write([]byte("\r\n%%% OPCOM message %%%\r\n\r\x00$ "))
+		time.Sleep(300 * time.Millisecond)
+		master.Write([]byte("SHOW TIME\r\n  4-MAY-1993 00:29:48\r\n\r\x00$ "))
+	}()
+	text := mustCall(t, cs, "expect", map[string]any{"send": "SHOW TIME\n", "pattern": "$ "})
+	if !strings.Contains(text, "1993 00:29:48") {
+		t.Fatalf("matched the prompt in the message: %s", text)
+	}
+
+	go func() {
+		readMaster(t, master, "secret\r")
+		master.Write([]byte("\r\n$ "))
+	}()
+	start := time.Now()
+	text = mustCall(t, cs, "expect", map[string]any{"send": "secret\n", "pattern": "$ "})
+	if !strings.Contains(text, "matched") || time.Since(start) < echoGrace {
+		t.Fatalf("no echo: %s after %v", text, time.Since(start))
+	}
+
+	go func() {
+		readMaster(t, master, "ATI\r")
+		master.Write([]byte("\r\nOK\r\n"))
+	}()
+	start = time.Now()
+	text = mustCall(t, cs, "expect", map[string]any{"send": "ATI\n", "pattern": "OK", "no_echo": true})
+	if !strings.Contains(text, "matched") || time.Since(start) > time.Second {
+		t.Fatalf("no_echo: %s after %v", text, time.Since(start))
+	}
+}

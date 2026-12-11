@@ -1,6 +1,6 @@
 # mcpcom
 
-Serial port MCP server, like picocom or screen, for an AI agent. For macOS and Linux.
+Serial port MCP server, like minicom, picocom or screen, for an AI agent. For macOS and Linux.
 
 mcpcom reads the port all the time into a buffer. Nothing is lost while the agent thinks.
 
