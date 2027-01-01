@@ -58,6 +58,9 @@ type Port struct {
 	events   []string
 	polling  bool
 
+	pty  bool        // the device is a pseudo terminal
+	link os.FileInfo // the link it was opened through, if any
+
 	writeMu sync.Mutex
 	actions chan func()
 }
@@ -108,19 +111,20 @@ func openPort(device, name string, set tty.Settings, opt Options, dtr, rts bool,
 	portsMu.Lock()
 	defer portsMu.Unlock()
 	if _, ok := ports[name]; ok {
-		return nil, fmt.Errorf("a port named %s is open already", name)
+		return nil, fmt.Errorf("a port named %s is there already: port-close it first", name)
 	}
 	for _, p := range ports {
 		if p.Device == device {
-			return nil, fmt.Errorf("%s is open already as %s", device, p.Name)
+			return nil, fmt.Errorf("%s is there already as port %s: port-close it first", device, p.Name)
 		}
 	}
+	pty, link := tty.IsPty(device), tty.Link(device)
 	dev, err := tty.Open(device, opt.Exclusive)
 	if err != nil {
 		return nil, openError(device, err)
 	}
 	p := &Port{Name: name, Device: device, buf: ring.New(bufKB * 1024), set: set, opt: opt, dtr: dtr, rts: rts,
-		dev: dev, opened: time.Now(), actions: make(chan func(), 64)}
+		dev: dev, pty: pty, link: link, opened: time.Now(), actions: make(chan func(), 64)}
 	p.ctx, p.cancel = context.WithCancel(context.Background())
 	if err := p.setup(dev); err != nil {
 		dev.Close()
@@ -217,6 +221,9 @@ func (p *Port) received(b []byte) {
 	p.matchWatches(from)
 }
 
+// reconnect waits for the device to come back. The name of a closed pseudo
+// terminal goes to another program, so only a link made again leads to the
+// right one.
 func (p *Port) reconnect(old *tty.Port, cause error) *tty.Port {
 	old.Close()
 	p.mu.Lock()
@@ -228,7 +235,13 @@ func (p *Port) reconnect(old *tty.Port, cause error) *tty.Port {
 	p.problem = "disconnected (" + cause.Error() + ")"
 	p.event("disconnected: %v", cause)
 	retry, exclusive := p.opt.Reconnect, p.opt.Exclusive
-	if retry {
+	switch {
+	case p.pty && p.link == nil:
+		retry = false
+		p.problem += ", not opened again: the system gives the name of a closed pseudo terminal to other programs. port-close it, then port-open the new one"
+	case retry && p.pty:
+		p.problem += ", mcpcom opens it again when the link is made again"
+	case retry:
 		p.problem += ", mcpcom opens it again when it comes back"
 	}
 	p.mu.Unlock()
@@ -241,11 +254,16 @@ func (p *Port) reconnect(old *tty.Port, cause error) *tty.Port {
 			return nil
 		case <-time.After(reconnectEvery):
 		}
+		pty, link := tty.IsPty(p.Device), tty.Link(p.Device)
+		if p.pty && tty.SameLink(p.link, link) {
+			continue
+		}
 		dev, err := tty.Open(p.Device, exclusive)
 		if err != nil {
 			continue
 		}
 		if dev := p.adopt(dev); dev != nil {
+			p.pty, p.link = pty, link
 			return dev
 		}
 	}

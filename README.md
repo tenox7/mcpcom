@@ -40,6 +40,7 @@ claude mcp add -s user -e MCPCOM_DEVICE=/dev/ttyUSB0 -e MCPCOM_BAUD=115200 mcpco
 A computer drives only DTR, RTS and break. CTS, DSR, DCD and RI come from the other end.
 
 A device that goes away, such as an unplugged USB adapter, opens again when it comes back.
+A pseudo terminal (`/dev/ttys012`, `/dev/pts/3`) does not: its name goes to other programs.
 
 ## Settings
 

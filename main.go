@@ -22,7 +22,7 @@ const instructions = `mcpcom drives serial ports (RS-232, USB serial adapters) l
 - watch-add acts on its own, faster than you can: when a text comes or an input line changes it sends text, a break or sets DTR/RTS. E.g. stop autoboot, answer --More--. Hits show in read, expect, port-status and watch-list.
 - A computer drives only DTR, RTS and break. CTS, DSR, DCD and RI come from the other end: signals reads them and waits for a change.
 - send-file and receive-file move files with XMODEM or YMODEM (rx, sx, rb, sb, U-Boot loadx and loady). send-file raw text types a text file, each line end as Enter.
-- A device that goes away (USB unplugged, board reset) is opened again when it comes back; the buffer stays.`
+- A device that goes away (USB unplugged, board reset) is opened again when it comes back; the buffer stays. A pseudo terminal (/dev/ttys012, /dev/pts/3, e.g. of an emulator) is not, its name goes to other programs: port-close it, then port-open the new one.`
 
 var bufferKB = flag.Int("buffer", 1024, "receive buffer of each port, in KiB")
 

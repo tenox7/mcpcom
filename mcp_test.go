@@ -283,3 +283,97 @@ func TestExpectAfterEcho(t *testing.T) {
 		t.Fatalf("no_echo: %s after %v", text, time.Since(start))
 	}
 }
+
+// reusePty opens pseudo terminals until the system gives out name again.
+func reusePty(t *testing.T, name string) (master, slave *os.File) {
+	t.Helper()
+	for range 64 {
+		m, s, err := pty.Open()
+		if err != nil {
+			t.Skip("no pty:", err)
+		}
+		t.Cleanup(func() {
+			m.Close()
+			s.Close()
+		})
+		if s.Name() == name {
+			return m, s
+		}
+	}
+	t.Skip("the system did not give out", name, "again")
+	return nil, nil
+}
+
+func waitStatus(t *testing.T, cs *mcp.ClientSession, want string) string {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		text := mustCall(t, cs, "port-status", nil)
+		if strings.Contains(text, want) {
+			return text
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("status: %s, want %q", text, want)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+// A closed pseudo terminal's name goes to the next program that asks for
+// one: mcpcom must not take it from that program.
+func TestPtyNotOpenedAgain(t *testing.T) {
+	cs := connect(t)
+	master, slave, err := pty.Open()
+	if err != nil {
+		t.Skip("no pty:", err)
+	}
+	t.Cleanup(closeAll)
+	mustCall(t, cs, "port-open", map[string]any{"device": slave.Name(), "name": "dut"})
+	slave.Close()
+	master.Close()
+	waitStatus(t, cs, "disconnected")
+
+	other, _ := reusePty(t, slave.Name())
+	time.Sleep(3 * reconnectEvery)
+	other.Write([]byte("hello\n"))
+	time.Sleep(200 * time.Millisecond)
+	text := mustCall(t, cs, "port-status", nil)
+	if !strings.Contains(text, "disconnected") || !strings.Contains(text, "received 0 bytes") {
+		t.Fatalf("mcpcom took the terminal of another program: %s", text)
+	}
+}
+
+// A link to a pseudo terminal, as socat and emulators make, is opened again
+// only after it was made again.
+func TestPtyLinkOpenedAgain(t *testing.T) {
+	cs := connect(t)
+	master, slave, err := pty.Open()
+	if err != nil {
+		t.Skip("no pty:", err)
+	}
+	t.Cleanup(closeAll)
+	link := filepath.Join(t.TempDir(), "console")
+	if err := os.Symlink(slave.Name(), link); err != nil {
+		t.Fatal(err)
+	}
+	mustCall(t, cs, "port-open", map[string]any{"device": link, "name": "dut"})
+	slave.Close()
+	master.Close()
+	waitStatus(t, cs, "disconnected")
+
+	again, _ := reusePty(t, slave.Name())
+	time.Sleep(3 * reconnectEvery)
+	if text := mustCall(t, cs, "port-status", nil); !strings.Contains(text, "disconnected") {
+		t.Fatalf("opened through the old link: %s", text)
+	}
+
+	os.Remove(link)
+	if err := os.Symlink(slave.Name(), link); err != nil {
+		t.Fatal(err)
+	}
+	waitStatus(t, cs, "open since")
+	again.Write([]byte("back\r\n"))
+	if text := mustCall(t, cs, "expect", map[string]any{"pattern": "back"}); !strings.Contains(text, "matched") {
+		t.Fatalf("expect: %s", text)
+	}
+}
